@@ -41,6 +41,18 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- The Disha switch in the Quick Settings panel. -->
+        <service
+            android:name=".bike.BikeTile"
+            android:exported="true"
+            android:label="Disha"
+            android:icon="@drawable/ic_tile_arrow"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".MapsListener"
             android:exported="true"

@@ -58,6 +58,8 @@ cluster instead.
   the cluster. No other maps, downloads or account.
 - **Connects by itself** when you start navigating, and reconnects within
   seconds after the ignition goes off and on.
+- **A Quick Settings switch.** Add the Disha tile to the notification panel
+  to connect or disconnect with one tap.
 - **Shows your bike's data** on Home: RPM, gear, ECO or POWER, fuel, odometer,
   trip B, mileage and battery.
 - **Warns you** with a vibration at the speed or RPM you set, and a

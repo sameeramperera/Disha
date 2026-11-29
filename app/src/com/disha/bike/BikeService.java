@@ -332,7 +332,24 @@ public class BikeService extends Service {
             rides.tick(System.currentTimeMillis());
         }
         h.postDelayed(rideTick, 10_000);
+        registerReceiver(btChanged, new android.content.IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
     }
+
+    /**
+     * Bluetooth turned on (e.g. from the Quick Settings tile's prompt): connect now. The 4 s retry
+     * alone is not enough, as the Honor freezes our timers while the app is not on screen; this
+     * broadcast comes from the system and wakes the app.
+     */
+    private final android.content.BroadcastReceiver btChanged = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) != BluetoothAdapter.STATE_ON) return;
+            if (!wantConnected || gatt != null) return;
+            log("Bluetooth turned on: connecting");
+            h.removeCallbacks(retry);
+            failCount = 0;
+            connect();
+        }
+    };
 
     // ---------- alerts (Settings > Alerts) ----------
     private boolean speedArmed = true, rpmArmed = true;
@@ -446,6 +463,7 @@ public class BikeService extends Service {
 
     @Override
     public void onDestroy() {
+        unregisterReceiver(btChanged);
         h.removeCallbacks(rideTick);
         // Keep the ride in progress: the next start carries on with it, or ends it if it is over.
         RideStore.saveActive(this, rides.current());
@@ -492,6 +510,7 @@ public class BikeService extends Service {
         boolean repeat = s.equals(status) && s.equals("Bluetooth is off");   // retried every few s: log once
         status = s;
         if (!repeat) log("STATUS " + s);
+        BikeTile.refresh();
     }
 
     // ---------- auto-connect ----------
@@ -556,8 +575,10 @@ public class BikeService extends Service {
         gatt = dev.connectGatt(this, bgConnect, cb, BluetoothDevice.TRANSPORT_LE);
     }
 
+    private final Runnable retry = this::connect;
+
     private void retryLater() {
-        if (wantConnected) h.postDelayed(this::connect, 4000);
+        if (wantConnected) { h.removeCallbacks(retry); h.postDelayed(retry, 4000); }
     }
 
     private void disconnect() {
