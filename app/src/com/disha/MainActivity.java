@@ -3073,6 +3073,7 @@ public class MainActivity extends Activity {
 
         buildDeveloper(root);
         buildData(root);
+        buildAbout(root);
 
         View spacer = new View(this);
         root.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1));
@@ -3649,6 +3650,49 @@ public class MainActivity extends Activity {
     }
 
     /** Developer credit at the bottom; the name opens the app's GitHub repo. Version under it. */
+    /** About: the installed version (from the apk, so it is always the one build.sh gave it) and a link to the newest. */
+    private void buildAbout(LinearLayout root) {
+        root.addView(sectionLabel("ABOUT"));
+        LinearLayout g = group(root);
+        String version;
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            version = "?";
+        }
+        aboutRow(g, LineIcon.INFO, "Disha version", version, null);
+        divider(g);
+        aboutRow(g, LineIcon.EXTERNAL, "Newest version", "On GitHub, in your browser", () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(REPO_URL + "/releases/latest")));
+            } catch (Exception e) {
+                toast("No browser found");
+            }
+        });
+    }
+
+    /** A plain About row: icon, title and a line under it. Tappable only with an action. */
+    private void aboutRow(LinearLayout g, int icon, String title, String sub, Runnable action) {
+        LinearLayout row = hbox();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(13), dp(16), dp(13));
+        row.addView(iconTile(icon, 36, 12, SELECTED, ACCENT));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, dp(10), 0);
+        texts.addView(text(title, 14, TEXT, body(600)));
+        TextView st = text(sub, 12, MUTED, body(400));
+        st.setPadding(0, dp(2), 0, 0);
+        texts.addView(st);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        if (action != null) {
+            row.setBackground(ripple(round(0, 22, 0)));
+            row.setClickable(true);
+            row.setOnClickListener(v -> action.run());
+        }
+        g.addView(row);
+    }
+
     private void buildFooter(LinearLayout root) {
         TextView by = text("Developed by ", 12, MUTED, body(400));
         TextView name = text("Sameera Madushan", 12, ACCENT, body(500));
@@ -3666,15 +3710,6 @@ public class MainActivity extends Activity {
         row.addView(by);
         row.addView(name);
         root.addView(row, marginTop(-1, -2, 24));
-        String version;
-        try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception e) {
-            version = "?";
-        }
-        TextView ver = text(version, 11, FAINT, body(400));
-        ver.setGravity(Gravity.CENTER);
-        root.addView(ver, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void updateChecklist() {

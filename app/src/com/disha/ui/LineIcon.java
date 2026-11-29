@@ -12,7 +12,7 @@ public final class LineIcon extends View {
     public static final int HOME = 0, OVERVIEW = 1, LOG = 2, SETTINGS = 3, SEARCH = 4, SHARE = 5, BIKE = 6,
             FUEL = 7, SEND = 8, CHEVRON = 9, CHECK = 10, TREND_UP = 11, TREND_DOWN = 12,
             CODE = 13, TRASH = 14, POWER = 15, PHONE = 16, RECORDS = 17, WRENCH = 18, CALENDAR = 19,
-            CHEVRON_DOWN = 20, CLOSE = 21, CLOCK = 22;
+            CHEVRON_DOWN = 20, CLOSE = 21, CLOCK = 22, INFO = 23, EXTERNAL = 24;
 
     private int kind;
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -183,6 +183,17 @@ public final class LineIcon extends View {
                 c.drawCircle(12, 12, 8.5f, stroke);
                 p.moveTo(12, 7); p.lineTo(12, 12); p.lineTo(15.5f, 14);
                 c.drawPath(p, stroke);
+                break;
+            case INFO:       // "i" in a circle
+                c.drawCircle(12, 12, 8.5f, stroke);
+                c.drawLine(12, 11, 12, 16.5f, stroke);
+                c.drawCircle(12, 7.8f, 1.2f, fill);
+                break;
+            case EXTERNAL:   // box with an arrow leaving it at the top right (open in browser)
+                p.moveTo(11, 5); p.lineTo(5, 5); p.lineTo(5, 19); p.lineTo(19, 19); p.lineTo(19, 13);
+                p.moveTo(14, 4); p.lineTo(20, 4); p.lineTo(20, 10);
+                c.drawPath(p, stroke);
+                c.drawLine(20, 4, 11, 13, stroke);
                 break;
             case CLOSE:
                 c.drawLine(6, 6, 18, 18, stroke);
