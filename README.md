@@ -176,8 +176,12 @@ Needs only Java 17 or newer, `curl` and `unzip`. No Android Studio, no Gradle.
 
 ```sh
 tools/fetch.sh                  # once: the Eclipse compiler, Android build-tools 34 and platform 34
-./build.sh 1.4.0 13             # version name, version code (these are also the defaults)
+./build.sh                      # builds the current release
+./build.sh 2.0.0 20             # or: your own version name and version code
 ```
+
+With no arguments, `build.sh` uses the version of the current release, set at
+the top of the script.
 
 `build.sh` compiles the resources with `aapt2`, the Java with `ecj`, dexes with
 `d8`, then aligns and signs the result. The signed APK is written to
