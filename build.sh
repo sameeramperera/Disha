@@ -6,8 +6,8 @@
 # version-code must go up with every release, or phones refuse the update.
 # The keystore password is read from DISHA_KS_PASS (asked for if it is not set).
 set -euo pipefail
-VERSION_NAME="${1:-1.4.0}"
-VERSION_CODE="${2:-13}"
+VERSION_NAME="${1:-1.5.0}"
+VERSION_CODE="${2:-14}"
 cd "$(dirname "$0")"
 T="$PWD/tools"
 BT="$T/android-14"            # build-tools_r34 unzips to android-14/
