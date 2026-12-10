@@ -45,11 +45,11 @@ public final class CsvExport {
             for (Records.Fuel f : all) line(b, day.format(new Date(f.timeMs)), f.hasTime ? hm.format(new Date(f.timeMs)) : "",
                     f.shed, f.litres > 0 ? two(f.litres) : "", f.price > 0 ? two(f.price) : "", f.paidBy);
         } else {
-            line(b, "Date", "Odometer (km)", "Workshop", "Cost (Rs.)", "Paid by", "Next service", "Notes");
+            line(b, "Date", "Odometer (km)", "Workshop", "Cost (Rs.)", "Paid by", "Next service", "Next service (km)", "Notes");
             List<Records.Service> all = Records.services(c);
             java.util.Collections.reverse(all);     // oldest first, like the others
             for (Records.Service s : all) line(b, day.format(new Date(s.timeMs)), num(s.odoKm), s.workshop,
-                    s.cost > 0 ? two(s.cost) : "", s.paidBy, s.nextMs > 0 ? day.format(new Date(s.nextMs)) : "", s.notes);
+                    s.cost > 0 ? two(s.cost) : "", s.paidBy, s.nextMs > 0 ? day.format(new Date(s.nextMs)) : "", num(s.nextKm), s.notes);
         }
         return b.toString().getBytes(StandardCharsets.UTF_8);
     }

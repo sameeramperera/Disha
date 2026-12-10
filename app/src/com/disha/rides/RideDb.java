@@ -22,7 +22,7 @@ import org.json.JSONException;
 public final class RideDb extends SQLiteOpenHelper {
     public static final String T = "rides";
     public static final String FUEL = "fuel", SERVICE = "service";
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     /** The SharedPreferences key the old JSON list was kept under. */
     static final String OLD_KEY = "rides";
 
@@ -62,6 +62,7 @@ public final class RideDb extends SQLiteOpenHelper {
                 + "trace TEXT)");                         // speed over time (SpeedTrace), null = none
         db.execSQL("CREATE INDEX rides_start ON " + T + " (start_ms)");
         createRecords(db);
+        addNextKm(db);
         importOld(db);
     }
 
@@ -70,6 +71,12 @@ public final class RideDb extends SQLiteOpenHelper {
         if (from < 2) db.execSQL("ALTER TABLE " + T + " ADD COLUMN engine TEXT");   // 0.3.x: engine data
         if (from < 3) createRecords(db);                                               // 0.6.0: Records tab
         if (from < 4) db.execSQL("ALTER TABLE " + T + " ADD COLUMN trace TEXT");    // 1.2.0: speed graph
+        if (from < 5) addNextKm(db);                                                   // 1.5.0: next service km
+    }
+
+    /** The odometer reading the next service is due at, 0 = none. */
+    private static void addNextKm(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE " + SERVICE + " ADD COLUMN next_km INTEGER NOT NULL DEFAULT 0");
     }
 
     /** Fuel fill-ups and services (Records). */

@@ -316,6 +316,7 @@ public class BikeService extends Service {
                 RideStore.add(BikeService.this, r);
                 log("RIDE finished: " + RideTracker.summary(r));
                 notifyRide(r);
+                com.disha.records.ServiceReminder.checkKm(BikeService.this, r.odoEnd / 10);
             }
             @Override public void changed(RideTracker.Ride r) {
                 currentRide = r;

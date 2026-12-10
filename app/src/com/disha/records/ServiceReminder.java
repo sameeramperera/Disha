@@ -2,6 +2,7 @@ package com.disha.records;
 
 import com.disha.MainActivity;
 import com.disha.bike.BikeService;
+import com.disha.rides.RideStore;
 
 import android.app.AlarmManager;
 import android.app.Notification;
@@ -19,19 +20,26 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * "Service tomorrow" at 9 AM the day before the next service date of the most recent service.
+ * Two reminders for the next service written on the most recent service:
+ *
+ * By date: "Service tomorrow" at 9 AM the day before the next service date of the most recent service.
  *
  * Uses AlarmManager (a system alarm), not a Handler delay: the Honor holds back app timers while
  * the screen is off. The alarm is inexact, so it may come a little after 9. Alarms are cleared when
  * the phone restarts, so this also runs after a restart or update, and whenever the app opens or a
  * service is saved; a reminder that was missed while the phone was off is shown then.
+ *
+ * By odometer: once, when the odometer comes within KM_AHEAD km of the next service's reading. It
+ * is checked when a ride ends (not mid-ride, while the phone is in a pocket or on the mount), when
+ * the app opens and when a service is saved.
  */
 public class ServiceReminder extends BroadcastReceiver {
     public static final String EXTRA_OPEN = "open", OPEN_SERVICE = "service";
     private static final String ACTION = "com.disha.SERVICE_REMINDER";
-    private static final String KEY_DONE = "serviceReminded";
+    private static final String KEY_DONE = "serviceReminded", KEY_KM_DONE = "serviceKmReminded";
+    public static final int KM_AHEAD = 500;
     static final int HOUR = 9;
-    private static final int NOTIFY_ID = 4343;
+    private static final int NOTIFY_ID = 4343, NOTIFY_KM_ID = 4344;
 
     @Override public void onReceive(Context c, Intent i) {
         String a = i.getAction();
@@ -72,7 +80,10 @@ public class ServiceReminder extends BroadcastReceiver {
         return now >= reminderAt(nextMs) ? 1 : 2;
     }
 
-    /** Shows the reminder if it is due, else sets the alarm for it (or clears it if there is none). */
+    /**
+     * Shows the date reminder if it is due, else sets the alarm for it (or clears it if there is none),
+     * then checks the odometer reminder against the odometer now.
+     */
     public static void check(Context c) {
         Records.Service s;
         try {
@@ -93,16 +104,56 @@ public class ServiceReminder extends BroadcastReceiver {
             long at = reminderAt(next);
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
             BikeService.log("SERVICE reminder set for " + new SimpleDateFormat("EEE d MMM HH:mm", Locale.ENGLISH).format(new Date(at)));
+        } else {
+            am.cancel(pi);
+            if (what == 1) {
+                p.edit().putString(KEY_DONE, key).apply();
+                notify(c, next);
+            }
+        }
+        int odo = BikeService.odoTenths > 0 ? BikeService.odoTenths : RideStore.lastOdo(c);
+        checkKm(c, s, odo / 10);
+    }
+
+    /** True when the odometer has come within KM_AHEAD km of the next service (or passed it). */
+    static boolean kmDue(int nextKm, int odoKm) {
+        return nextKm > 0 && odoKm > 0 && odoKm >= nextKm - KM_AHEAD;
+    }
+
+    /** The odometer reminder, with the odometer now in km (0 = not known). Once per next-service reading. */
+    public static void checkKm(Context c, int odoKm) {
+        Records.Service s;
+        try {
+            s = Records.latestService(c);
+        } catch (Exception e) {
+            BikeService.log("SERVICE km reminder: could not read services: " + e);
             return;
         }
-        am.cancel(pi);
-        if (what == 1) {
-            p.edit().putString(KEY_DONE, key).apply();
-            notify(c, next);
-        }
+        checkKm(c, s, odoKm);
+    }
+
+    private static void checkKm(Context c, Records.Service s, int odoKm) {
+        if (s == null || !kmDue(s.nextKm, odoKm)) return;
+        String key = s.id + ":" + s.nextKm;
+        SharedPreferences p = BikeService.prefs(c);
+        if (key.equals(p.getString(KEY_KM_DONE, ""))) return;
+        p.edit().putString(KEY_KM_DONE, key).apply();
+        int left = s.nextKm - odoKm;
+        String at = String.format(Locale.ENGLISH, "%,d km", s.nextKm);
+        String text = left > 0
+                ? String.format(Locale.ENGLISH, "Your next service is due in %,d km, at %s on the odometer.", left, at)
+                : String.format(Locale.ENGLISH, "Your service was due at %s. The odometer is %,d km past it.", at, -left);
+        show(c, NOTIFY_KM_ID, left > 0 ? "Service due soon" : "Service overdue", text);
+        BikeService.log("SERVICE km reminder shown: odometer " + odoKm + " km, next service at " + s.nextKm + " km");
     }
 
     private static void notify(Context c, long next) {
+        String day = new SimpleDateFormat("EEEE d MMMM", Locale.ENGLISH).format(new Date(next));
+        show(c, NOTIFY_ID, "Service tomorrow", "Your bike is due for its service tomorrow, " + day + ".");
+        BikeService.log("SERVICE reminder shown for " + day);
+    }
+
+    private static void show(Context c, int id, String title, String text) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("service", "Service reminders",
                 NotificationManager.IMPORTANCE_HIGH));
@@ -110,14 +161,13 @@ public class ServiceReminder extends BroadcastReceiver {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, 3, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String day = new SimpleDateFormat("EEEE d MMMM", Locale.ENGLISH).format(new Date(next));
-        nm.notify(NOTIFY_ID, new Notification.Builder(c, "service")
+        nm.notify(id, new Notification.Builder(c, "service")
                 .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setContentTitle("Service tomorrow")
-                .setContentText("Your bike is due for its service tomorrow, " + day + ".")
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build());
-        BikeService.log("SERVICE reminder shown for " + day);
     }
 }

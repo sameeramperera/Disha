@@ -32,6 +32,7 @@ public final class Records {
         public double cost;
         public String paidBy = "";
         public long nextMs;         // next service day, 0 = none
+        public int nextKm;          // odometer the next service is due at, 0 = none
         public String notes = "";
     }
 
@@ -87,7 +88,7 @@ public final class Records {
     /** Services in [from, to), newest first. */
     public static List<Service> services(Context c, long from, long to) {
         List<Service> out = new ArrayList<>();
-        try (Cursor k = RideDb.get(c).rawQuery("SELECT id, time_ms, odo_km, workshop, cost, paid_by, next_ms, notes FROM "
+        try (Cursor k = RideDb.get(c).rawQuery("SELECT id, time_ms, odo_km, workshop, cost, paid_by, next_ms, notes, next_km FROM "
                 + RideDb.SERVICE + " WHERE time_ms >= ? AND time_ms < ? ORDER BY time_ms DESC, id DESC",
                 new String[]{String.valueOf(from), String.valueOf(to)})) {
             while (k.moveToNext()) {
@@ -100,6 +101,7 @@ public final class Records {
                 s.paidBy = k.getString(5);
                 s.nextMs = k.getLong(6);
                 s.notes = k.getString(7);
+                s.nextKm = k.getInt(8);
                 out.add(s);
             }
         }
@@ -115,6 +117,7 @@ public final class Records {
         v.put("paid_by", s.paidBy);
         v.put("next_ms", s.nextMs);
         v.put("notes", s.notes);
+        v.put("next_km", s.nextKm);
         SQLiteDatabase db = RideDb.get(c);
         if (s.id == 0) s.id = db.insert(RideDb.SERVICE, null, v);
         else db.update(RideDb.SERVICE, v, "id = ?", new String[]{String.valueOf(s.id)});
@@ -142,8 +145,8 @@ public final class Records {
     }
 
     /**
-     * The next service the rider is waiting for: the next date written on the most recent service.
-     * Older services' next dates are out of date once a newer service is recorded. Null if none.
+     * The next service the rider is waiting for: the next date and odometer written on the most recent
+     * service. Older services' next dates are out of date once a newer service is recorded. Null if none.
      */
     public static Service latestService(Context c) {
         List<Service> all = services(c);

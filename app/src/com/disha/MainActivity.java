@@ -2212,17 +2212,34 @@ public class MainActivity extends Activity {
             }
         } else {
             Records.Service latest = Records.latestService(this);
-            if (latest != null && latest.nextMs > 0) {
+            if (latest != null && (latest.nextMs > 0 || latest.nextKm > 0)) {
                 nextCard.setVisibility(View.VISIBLE);
-                long today = startOf(System.currentTimeMillis(), java.util.Calendar.DAY_OF_MONTH).getTimeInMillis();
-                long days = Math.round((latest.nextMs - today) / 86_400_000.0);
-                boolean late = days < 0;
+                boolean late = false;
+                List<String> when = new ArrayList<>(), subs = new ArrayList<>();
+                if (latest.nextMs > 0) {
+                    long today = startOf(System.currentTimeMillis(), java.util.Calendar.DAY_OF_MONTH).getTimeInMillis();
+                    long days = Math.round((latest.nextMs - today) / 86_400_000.0);
+                    late = days < 0;
+                    when.add(dayYearFmt.format(new java.util.Date(latest.nextMs)));
+                    subs.add(late ? "Was due " + (-days == 1 ? "yesterday" : -days + " days ago")
+                            : days == 0 ? "Today" : days == 1 ? "Tomorrow · reminder sent at 9 AM today"
+                            : "In " + days + " days · reminder at 9 AM the day before");
+                }
+                if (latest.nextKm > 0) {
+                    when.add(String.format(Locale.ROOT, "%,d km", latest.nextKm));
+                    int odoNow = odoKmNow();
+                    if (odoNow > 0) {
+                        int left = latest.nextKm - odoNow;
+                        if (left < 0) late = true;
+                        subs.add(left < 0 ? String.format(Locale.ROOT, "%,d km past", -left)
+                                : String.format(Locale.ROOT, "%,d km to go", left)
+                                + (left > ServiceReminder.KM_AHEAD ? " · reminder " + ServiceReminder.KM_AHEAD + " km before" : ""));
+                    }
+                }
                 nextCard.setBackground(round(late ? WARN_BG : HERO, 20, late ? WARN : HERO_LINE));
                 nextIcon.setColor(late ? WARN : ACCENT);
-                nextTitle.setText("Next service · " + dayYearFmt.format(new java.util.Date(latest.nextMs)));
-                nextSub.setText(late ? "Was due " + (-days == 1 ? "yesterday" : -days + " days ago")
-                        : days == 0 ? "Today" : days == 1 ? "Tomorrow · reminder sent at 9 AM today"
-                        : "In " + days + " days · reminder at 9 AM the day before");
+                nextTitle.setText("Next service · " + android.text.TextUtils.join(" or ", when));
+                nextSub.setText(android.text.TextUtils.join("\n", subs));
                 nextSub.setTextColor(late ? WARN : MUTED);
             } else nextCard.setVisibility(View.GONE);
 
@@ -2235,7 +2252,10 @@ public class MainActivity extends Activity {
                 List<String> parts = new ArrayList<>();
                 if (!sv.workshop.isEmpty()) parts.add(sv.workshop);
                 if (sv.odoKm > 0) parts.add(String.format(Locale.ROOT, "%,d km", sv.odoKm));
-                String extra = sv.nextMs > 0 ? "Next: " + dayYearFmt.format(new java.util.Date(sv.nextMs)) : null;
+                List<String> nx = new ArrayList<>();
+                if (sv.nextMs > 0) nx.add(dayYearFmt.format(new java.util.Date(sv.nextMs)));
+                if (sv.nextKm > 0) nx.add(String.format(Locale.ROOT, "%,d km", sv.nextKm));
+                String extra = nx.isEmpty() ? null : "Next: " + android.text.TextUtils.join(" or ", nx);
                 boolean editing = serviceForm.editing != null && serviceForm.editing.id == sv.id;
                 recordRow(LineIcon.WRENCH, title, android.text.TextUtils.join(" · ", parts), extra,
                         sv.cost > 0 ? money(sv.cost) : "--", editing, () -> { serviceForm.load(sv); scrollRecordsTop(); });
@@ -2654,7 +2674,7 @@ public class MainActivity extends Activity {
     private final class ServiceForm {
         final LinearLayout card;
         final TextView title, cancel, date, paid, next, save, delete;
-        final EditText odo, workshop, cost, notes;
+        final EditText odo, workshop, cost, notes, nextKm;
         final LineIcon nextClear;
         Records.Service editing;
         long day, nextDay;
@@ -2681,7 +2701,8 @@ public class MainActivity extends Activity {
                     Records.paidBy(MainActivity.this), paidV, v -> { paidV = v; show(); }));
             card.addView(pair(labeled("COST", false, cb), labeled("PAID BY", false, pb)), marginTop(-1, -2, 18));
 
-            // Next service: optional; a reminder comes at 9 AM the day before. The x clears it.
+            // Next service: optional date and odometer. A reminder comes at 9 AM the day before, and once
+            // when the odometer is KM_AHEAD km short (ServiceReminder). The x clears the date.
             LinearLayout nb = fieldBox();
             next = picker(nb, -1, () -> pickDay(nextDay > 0 ? nextDay : day, d -> { nextDay = d; show(); }));
             nextClear = new LineIcon(MainActivity.this, LineIcon.CALENDAR, MUTED);
@@ -2692,10 +2713,12 @@ public class MainActivity extends Activity {
                 else pickDay(day, d -> { nextDay = d; show(); });
             });
             nb.addView(clr, new LinearLayout.LayoutParams(dp(40), dp(40)));
-            LinearLayout nl = labeled("NEXT SERVICE", false, nb);
-            TextView nh = text("We'll remind you at 9 AM the day before.", 12, MUTED, body(400));
-            nl.addView(nh, marginTop(-1, -2, 8));
-            card.addView(nl, marginTop(-1, -2, 18));
+            LinearLayout kb = fieldBox();
+            nextKm = field(kb, null, "13000", "km", InputType.TYPE_CLASS_NUMBER);
+            card.addView(labeled("NEXT SERVICE DATE", false, nb), marginTop(-1, -2, 18));
+            card.addView(labeled("NEXT SERVICE ODOMETER", false, kb), marginTop(-1, -2, 18));
+            card.addView(text("We'll remind you at 9 AM the day before, and when the odometer is "
+                    + ServiceReminder.KM_AHEAD + " km from the next service.", 12, MUTED, body(400)), marginTop(-1, -2, 8));
 
             LinearLayout xb = fieldBox();
             xb.setGravity(Gravity.TOP);
@@ -2726,6 +2749,7 @@ public class MainActivity extends Activity {
             odo.setText(o > 0 ? String.valueOf(o) : "");
             workshop.setText(last == null ? "" : last.workshop);
             cost.setText("");
+            nextKm.setText("");
             notes.setText("");
             hideKeyboard();
             show();
@@ -2740,6 +2764,7 @@ public class MainActivity extends Activity {
             odo.setText(s.odoKm > 0 ? String.valueOf(s.odoKm) : "");
             workshop.setText(s.workshop);
             cost.setText(s.cost > 0 ? String.format(Locale.ROOT, "%.2f", s.cost) : "");
+            nextKm.setText(s.nextKm > 0 ? String.valueOf(s.nextKm) : "");
             notes.setText(s.notes);
             hideKeyboard();
             show();
@@ -2762,11 +2787,13 @@ public class MainActivity extends Activity {
         }
 
         void save() {
-            double o = parse(odo), c = parse(cost);
+            double o = parse(odo), c = parse(cost), nk = parse(nextKm);
             if (day <= 0) { toast("Pick the date"); return; }
             if (o == -2) { toast("The odometer is not a number"); return; }
             if (c == -2) { toast("The cost is not a number"); return; }
             if (nextDay > 0 && nextDay <= day) { toast("The next service must be after this one"); return; }
+            if (nk == -2) { toast("The next service odometer is not a number"); return; }
+            if (nk > 0 && o > 0 && nk <= o) { toast("The next service odometer must be more than this one"); return; }
             Records.Service s = editing != null ? editing : new Records.Service();
             s.timeMs = day;
             s.odoKm = o > 0 ? (int) Math.round(o) : 0;
@@ -2774,6 +2801,7 @@ public class MainActivity extends Activity {
             s.cost = Math.max(0, c);
             s.paidBy = paidV;
             s.nextMs = nextDay;
+            s.nextKm = nk > 0 ? (int) Math.round(nk) : 0;
             s.notes = notes.getText().toString().trim();
             boolean was = editing != null;
             Records.save(MainActivity.this, s);
