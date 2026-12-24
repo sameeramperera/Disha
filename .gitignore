@@ -9,3 +9,7 @@ build/
 *.apk
 *.idsig
 
+.DS_Store
+.vscode/
+Bug reports/
+

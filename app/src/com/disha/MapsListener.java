@@ -6,6 +6,9 @@ import com.disha.bike.LinkGuard;
 import com.disha.bike.TvsProtocol;
 import com.disha.maps.IconReader;
 import com.disha.maps.MapsParser;
+import com.disha.bike.MediaWatcher;
+import com.disha.bike.WhatsappWatcher;
+
 
 import android.app.Notification;
 import android.os.Bundle;
@@ -43,12 +46,14 @@ public class MapsListener extends NotificationListenerService {
         BikeService.log("Notification reader connected");
         // Android starts the reader again after the phone stopped the app: bring the bike link back too.
         LinkGuard.revive(this, "reader restarted");
+        MediaWatcher.start(this);
     }
 
     @Override
     public void onListenerDisconnected() {
         connected = false;
         BikeService.log("Notification reader disconnected, asking Android to reconnect it");
+        MediaWatcher.stop();
         rebind(this);
     }
 
@@ -71,6 +76,7 @@ public class MapsListener extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (CallWatcher.posted(this, sbn)) return;
+        if (WhatsappWatcher.posted(sbn)) return;
         if (!MAPS.equals(sbn.getPackageName())) return;
         Notification n = sbn.getNotification();
         if (n == null || (n.flags & Notification.FLAG_ONGOING_EVENT) == 0) return;

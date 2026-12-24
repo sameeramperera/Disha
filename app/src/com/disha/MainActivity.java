@@ -214,6 +214,13 @@ public class MainActivity extends Activity {
             autoScanned = true;
             h.postDelayed(this::findBike, 600);
         }
+        if (hasNotificationAccess()) {
+            android.service.notification.NotificationListenerService.requestRebind(
+                    new android.content.ComponentName(this, MapsListener.class));
+        } else {
+            toast("Enable Notification Access for Disha to sync music");
+            // Optional: call requestNotificationAccess() here, or wire it to a button in Settings
+        }
     }
 
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(refresh); h.removeCallbacks(rideUiTick); h.removeCallbacks(speedTick); }
@@ -351,6 +358,12 @@ public class MainActivity extends Activity {
     private FrameLayout arrowTile;
     private ArrowView arrow;
     private final View[] homeFuelSegs = new View[5];
+    // ---------- home media card ----------
+    private LinearLayout mediaCard;
+    private android.widget.ImageView mediaArtImg;
+    private LineIcon mediaArtIcon;
+    private TextView mediaTitleView, mediaArtistView, mediaAppView;
+
     private boolean blink;
 
     private void buildHome(LinearLayout root) {
@@ -481,6 +494,7 @@ public class MainActivity extends Activity {
         distLeftView = stat(trip, "DISTANCE", 19);
         etaView = stat(trip, "ARRIVE", 19);
         root.addView(trip, marginTop(-1, -2, 12));
+        buildMediaCard(root);
 
         // Bike at a glance
         LinearLayout tiles = hbox();
@@ -509,6 +523,85 @@ public class MainActivity extends Activity {
         root.addView(ot, marginTop(-1, -2, 12));
         updateBikeTiles();
     }
+    private void buildMediaCard(LinearLayout root) {
+    mediaCard = hbox();
+    mediaCard.setGravity(Gravity.CENTER_VERTICAL);
+    mediaCard.setPadding(dp(14), dp(12), dp(16), dp(12));
+    mediaCard.setBackground(round(HERO, 20, HERO_LINE));
+
+    FrameLayout artBox = new FrameLayout(this);
+    artBox.setBackground(round(PILL, 14, 0));
+    mediaArtIcon = new LineIcon(this, LineIcon.OVERVIEW, MUTED);
+    artBox.addView(mediaArtIcon, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+    mediaArtImg = new android.widget.ImageView(this);
+    mediaArtImg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+    mediaArtImg.setOutlineProvider(new android.view.ViewOutlineProvider() {
+        @Override public void getOutline(View v, android.graphics.Outline o) {
+            o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14));
+        }
+    });
+    mediaArtImg.setClipToOutline(true);
+    artBox.addView(mediaArtImg, new FrameLayout.LayoutParams(-1, -1));
+    mediaCard.addView(artBox, new LinearLayout.LayoutParams(dp(56), dp(56)));
+
+    LinearLayout texts = new LinearLayout(this);
+    texts.setOrientation(LinearLayout.VERTICAL);
+    texts.setPadding(dp(14), 0, 0, 0);
+    mediaAppView = caps("NOW PLAYING");
+    texts.addView(mediaAppView);
+    mediaTitleView = text("", 15, TEXT, body(600));
+    mediaTitleView.setSingleLine(true);
+    mediaTitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    mediaTitleView.setPadding(0, dp(2), 0, 0);
+    texts.addView(mediaTitleView);
+    mediaArtistView = text("", 13, SUB, body(400));
+    mediaArtistView.setSingleLine(true);
+    mediaArtistView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    texts.addView(mediaArtistView);
+    mediaCard.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+
+    mediaCard.setVisibility(View.GONE);
+    root.addView(mediaCard, marginTop(-1, -2, 12));
+}
+
+private void updateMediaCard() {
+    if (mediaCard == null) return;
+    String title = com.disha.bike.MediaWatcher.currentTitle;
+    String artist = com.disha.bike.MediaWatcher.currentArtist;
+    String pkg = com.disha.bike.MediaWatcher.currentPackage;
+    android.graphics.Bitmap art = com.disha.bike.MediaWatcher.currentArtwork;
+    boolean playing = com.disha.bike.MediaWatcher.isPlaying;
+
+    if (title == null || title.isEmpty()) {
+        mediaCard.setVisibility(View.GONE);
+        return;
+    }
+
+    mediaCard.setVisibility(View.VISIBLE);
+    mediaAppView.setText((playing ? "Playing" : "Paused") + " · " + friendlyAppName(pkg));
+    mediaTitleView.setText(title);
+    mediaArtistView.setText(artist == null || artist.isEmpty() ? "Unknown artist" : artist);
+    if (art != null) {
+        mediaArtImg.setImageBitmap(art);
+        mediaArtImg.setVisibility(View.VISIBLE);
+        mediaArtIcon.setVisibility(View.GONE);
+    } else {
+        mediaArtImg.setImageDrawable(null);
+        mediaArtImg.setVisibility(View.GONE);
+        mediaArtIcon.setVisibility(View.VISIBLE);
+    }
+}
+
+private static String friendlyAppName(String pkg) {
+    if (pkg == null) return "Media";
+    if (pkg.contains("youtube.music")) return "YT Music";
+    if (pkg.contains("youtube")) return "YouTube";
+    if (pkg.contains("spotify")) return "Spotify";
+    if (pkg.contains("brave")) return "Brave";
+    if (pkg.contains("chrome")) return "Chrome";
+    return "Media";
+}
+
 
     private TextView gearText, gearNote, modeText, modeNote, odoText, tripBText;
 
@@ -3164,11 +3257,16 @@ public class MainActivity extends Activity {
         openPicker(files, REQ_PHOTO);
     }
 
-    private void bikePhotoChosen(android.net.Uri uri) {
+        private void bikePhotoChosen(android.net.Uri uri) {
         new Thread(() -> {
             String err = null;
             try {
                 BikePhoto.save(this, uri);
+                BikeService s = BikeService.instance;
+                if (s != null && s.isReady()) {
+                    android.graphics.Bitmap bmp = com.disha.bike.BikePhoto.thumbnail(this, 80);
+                    if (bmp != null) s.sendWelcomeImage(bmp);
+                }
             } catch (Exception | OutOfMemoryError e) {
                 err = e.getMessage();
                 BikeService.log("Bike photo not saved: " + e);
@@ -3180,6 +3278,7 @@ public class MainActivity extends Activity {
             });
         }, "bike-photo-save").start();
     }
+
     private LineIcon setupChevron;
     private LinearLayout setupGroup;
     private boolean setupOpenedByUser;
@@ -3218,6 +3317,8 @@ public class MainActivity extends Activity {
         bc.addView(bikeBtn, new LinearLayout.LayoutParams(-2, dp(44)));
         bc.setOnLongClickListener(v -> { editAddress(); return true; });
         root.addView(bc, marginTop(-1, -2, 16));
+        buildProfileSettings(root, p);
+
 
         root.addView(sectionLabel("RIDING"));
         LinearLayout riding = group(root);
@@ -3246,6 +3347,13 @@ public class MainActivity extends Activity {
                     BikeService s = BikeService.instance;
                     if (!on && s != null) s.stopCaller();
                 });
+                divider(alerts);
+       
+        switchRow(alerts, LineIcon.SEND, "WhatsApp on the cluster", "Show WhatsApp messages on the bike's display", "whatsappAlert", true,
+                on -> BikeService.log("WhatsApp alerts " + (on ? "on" : "off")));
+        divider(alerts);
+        switchRow(alerts, LineIcon.OVERVIEW, "Music on the cluster", "Show playing track title and artist on the display", "musicAlert", true,
+                on -> BikeService.log("Music info " + (on ? "on" : "off")));
         divider(alerts);
         switchRow(alerts, LineIcon.FUEL, "Low fuel warning", "Notify when the fuel gauge drops to this level", "fuelAlert", true,
                 on -> BikeService.log("Low fuel warning " + (on ? "on" : "off")));
@@ -3276,7 +3384,10 @@ public class MainActivity extends Activity {
                 () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         divider(setup);
         chkBattery = new CheckRow(setup, "Run with screen off", "Stops the phone pausing navigation", this::keepRunning);
-
+        divider(setup);
+actionRow(setup, LineIcon.INFO, "Notification access",
+        hasNotificationAccess() ? "Enabled" : "Tap to allow music & alerts",
+        false, this::requestNotificationAccess);
         buildDeveloper(root);
         buildData(root);
         buildAbout(root);
@@ -3286,6 +3397,50 @@ public class MainActivity extends Activity {
         buildFooter(root);
         updateSettings();
     }
+        private TextView profileNameValue;
+
+        private void buildProfileSettings(LinearLayout root, SharedPreferences p) {
+        root.addView(sectionLabel("PROFILE & WELCOME"));
+        LinearLayout g = group(root);
+
+        // Rider name (auto-sent to cluster via BikeService.sendProfileName)
+        LinearLayout nameRow = hbox();
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.setPadding(dp(16), dp(13), dp(16), dp(13));
+        nameRow.setBackground(ripple(round(0, 22, 0)));
+        nameRow.setClickable(true);
+        nameRow.addView(iconTile(LineIcon.INFO, 40, 12, SELECTED, TEXT));
+        LinearLayout nt = new LinearLayout(this);
+        nt.setOrientation(LinearLayout.VERTICAL);
+        nt.setPadding(dp(12), 0, dp(10), 0);
+        nt.addView(text("Welcome name", 14, TEXT, body(600)));
+        profileNameValue = text(p.getString("profileName", "Mavitha"), 12, MUTED, body(400));
+        profileNameValue.setPadding(0, dp(2), 0, 0);
+        nt.addView(profileNameValue);
+        nameRow.addView(nt, new LinearLayout.LayoutParams(0, -2, 1));
+        nameRow.addView(new LineIcon(this, LineIcon.CHEVRON, FAINT), new LinearLayout.LayoutParams(dp(18), dp(18)));
+        nameRow.setOnClickListener(v -> askText("Welcome name", "Name shown on the cluster",
+                p.getString("profileName", "Mavitha"), val -> {
+                    p.edit().putString("profileName", val).apply();
+                    profileNameValue.setText(val);
+                    BikeService.log("Welcome name set to " + val);
+                    BikeService s = BikeService.instance;
+                    if (s != null && s.isReady()) {
+                        s.sendProfileName(val);
+                        toast("Saved & sent to cluster");
+                    } else {
+                        toast("Saved");
+                    }
+                }));
+        g.addView(nameRow);
+        divider(g);
+
+        // Welcome image picker (reuses your existing BikePhoto storage and auto-uploads)
+        actionRow(g, LineIcon.CAMERA, "Welcome image", "Pick a photo to use for your profile", false, this::pickBikePhoto);
+        
+    }
+    
+
 
     /**
      * Developer options: a switch, and a tap on the row unfolds the log tools under it. Both it and
@@ -4020,18 +4175,20 @@ public class MainActivity extends Activity {
     // Live refresh
     // =====================================================================================
 
-    private final Runnable refresh = new Runnable() {
+       private final Runnable refresh = new Runnable() {
         @Override public void run() {
             if (wantDark() != darkNow) { recreate(); return; }
             updateStatus();
             updateHero();
             updateHomeTiles();
+            updateMediaCard(); // <-- add this line
             updateChecklist();
             if (tab == TAB_LOG) updateLog(false);
             updateBikeTiles();
             h.postDelayed(this, 500);
         }
     };
+
 
     // =====================================================================================
     // Actions
@@ -4797,4 +4954,20 @@ public class MainActivity extends Activity {
     private void confirmDelete(String title, String message, String yes, Runnable action) {
         new Sheet(title, message).button("Cancel", 0, null).button(yes, 2, action).show();
     }
+
+        private boolean hasNotificationAccess() {
+        String enabled = android.provider.Settings.Secure.getString(
+                getContentResolver(), "enabled_notification_listeners");
+        return enabled != null && enabled.contains(getPackageName());
+    }
+
+    private void requestNotificationAccess() {
+        try {
+            startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        } catch (Exception e) {
+            toast("Open Settings → Notification access → Disha");
+        }
+    }
+
 }

@@ -53,7 +53,9 @@ public class BikeService extends Service {
     private static final List<String> LOG = new ArrayList<>();
 
     private final Handler h = new Handler(Looper.getMainLooper());
-    private final ArrayDeque<Runnable> ops = new ArrayDeque<>();
+    private final ArrayDeque<Runnable> opsHigh = new ArrayDeque<>(); // Music, calls, nav, phone status
+    private final ArrayDeque<Runnable> ops = new ArrayDeque<>();     // Low-priority (5A 55 image chunks)
+
     private boolean busy;
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic writeChar, notifyChar;
@@ -625,10 +627,22 @@ public class BikeService extends Service {
         callerSentAt = 0;     // a reconnect mid-call shows the caller again
         lastTextSent = null;
         lastStatusAt = 0;
+        lastMusicTitleSent = null;
+        lastMusicArtistSent = null;
+        lastWaBadgeSent = null;
+        musicSentAt = 0;
+        lastCallerSent = null;
+        lastWelcomeSent = null;
+        welcomeSentAt = 0;
+
+
         h.removeCallbacks(keepAlive);
         lastFromBike.clear();
-        ops.clear();
-        busy = false;
+        // Inside closeGatt():
+opsHigh.clear();
+ops.clear();
+busy = false;
+
         writeChar = notifyChar = null;
         if (gatt != null) {
             try {
@@ -640,6 +654,11 @@ public class BikeService extends Service {
     }
 
     public boolean isReady() { return ready; }
+        public void sendRaw(byte[] frame) {
+        if (frame == null || !ready || gatt == null || writeChar == null) return;
+        enqueueWrite(frame, true);
+    }
+
 
     /** Connected, or trying / waiting to connect (so the screen offers Disconnect). */
     public boolean isActive() { return ready || wantConnected; }
@@ -731,6 +750,16 @@ public class BikeService extends Service {
     /** Logs a bike frame only when it differs from the last one of the same type (the bike repeats a lot). */
     private void fromBike(byte[] v) {
         if (v == null) return;
+        // Inside fromBike(byte[] v), right after `if (v == null) return;`:
+if (v.length >= 2 && (v[0] & 0xFF) == 0x5A && (v[1] & 0xFF) == 0x54) {
+    h.post(() -> {
+        if (imgWaitingAck && imgChunks != null) {
+            imgWaitingAck = false;
+            sendNextImageChunk();
+        }
+    });
+}
+
         if (decodeTelemetry(v)) {
             final int kmh = speedKmh, odo = odoTenths;
             final long t = telemetryAt;
@@ -752,7 +781,12 @@ public class BikeService extends Service {
         h.post(() -> {
             String type = hex.length() >= 5 ? hex.substring(0, 5) : hex;
             boolean navRestart = type.equals("5A 9D");
-            if (navRestart) lastTextSent = null;
+            if (navRestart) {
+    lastTextSent = null;
+    musicDirty = true;
+    musicSentAt = 0;
+}
+
             if (!navRestart && hex.equals(lastFromBike.get(type))) return;
             lastFromBike.put(type, hex);
             log("FROM BIKE " + hex + (navRestart ? "   <- bike (re)started navigation mode" : ""));
@@ -814,8 +848,26 @@ public class BikeService extends Service {
                 writeDescriptor(g, d, val);
             });
         }
-        ready = true;
+       ready = true;
+String profileName = prefs(this).getString("profileName", "Mavitha");
+h.postDelayed(() -> {
+    if (!ready) return;
+    showWelcome(profileName, 4000);
+    MediaWatcher.refresh();
+}, 500);
+h.postDelayed(() -> {
+    if (!ready) return;
+    android.graphics.Bitmap savedBmp = BikePhoto.thumbnail(this, 80);
+    if (savedBmp != null) {
+        sendWelcomeImage(savedBmp);
+    }
+}, 2500);
+
         failCount = 0;
+
+
+
+
         // Connected mid-trip: start with the turn Maps shows now, not the next change.
         if (lastNav == null && prefs(this).getBoolean("mirrorNav", true)) lastNav = MapsListener.current;
         setStatus("READY - connected to bike");
@@ -845,22 +897,28 @@ public class BikeService extends Service {
 
     // ---------- one-at-a-time GATT operation queue ----------
     private void enqueue(Runnable op) {
-        ops.add(op);
-        if (!busy) next();
-    }
+    enqueue(op, false);
+}
+
+private void enqueue(Runnable op, boolean highPriority) {
+    if (highPriority) opsHigh.add(op);
+    else ops.add(op);
+    if (!busy) next();
+}
 
     private void next() {
-        Runnable op = ops.poll();
-        if (op == null) { busy = false; return; }
-        busy = true;
-        h.postDelayed(watchdog, 1500);
-        try {
-            op.run();
-        } catch (Exception e) {
-            log("GATT op error: " + e);
-            opDone();
-        }
+    Runnable op = opsHigh.poll();
+    if (op == null) op = ops.poll();
+    if (op == null) { busy = false; return; }
+    busy = true;
+    h.postDelayed(watchdog, 1500);
+    try {
+        op.run();
+    } catch (Exception e) {
+        log("GATT op error: " + e);
+        opDone();
     }
+}
 
     private final Runnable watchdog = () -> {
         log("GATT op timed out, continuing");
@@ -874,29 +932,34 @@ public class BikeService extends Service {
     }
 
     private void enqueueDelay(long ms) {
-        enqueue(() -> h.postDelayed(this::opDone, ms));
-    }
+    enqueue(() -> h.postDelayed(this::opDone, ms), true);
+}
 
     @SuppressWarnings("deprecation")
     private void enqueueWrite(byte[] data, boolean logHex) {
-        enqueue(() -> {
-            BluetoothGattCharacteristic c = writeChar;
-            if (gatt == null || c == null) { opDone(); return; }
-            int type = (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
-                    ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                    : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
-            if (logHex) log("TO BIKE " + TvsProtocol.hex(data));
-            boolean ok;
-            if (Build.VERSION.SDK_INT >= 33) {
-                ok = gatt.writeCharacteristic(c, data, type) == 0;
-            } else {
-                c.setWriteType(type);
-                c.setValue(data);
-                ok = gatt.writeCharacteristic(c);
-            }
-            if (!ok) { log("Write rejected by Android"); opDone(); }
-        });
-    }
+    enqueueWrite(data, logHex, false);
+}
+
+@SuppressWarnings("deprecation")
+private void enqueueWrite(byte[] data, boolean logHex, boolean highPriority) {
+    enqueue(() -> {
+        BluetoothGattCharacteristic c = writeChar;
+        if (gatt == null || c == null) { opDone(); return; }
+        int type = (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
+        if (logHex) log("TO BIKE " + TvsProtocol.hex(data));
+        boolean ok;
+        if (Build.VERSION.SDK_INT >= 33) {
+            ok = gatt.writeCharacteristic(c, data, type) == 0;
+        } else {
+            c.setWriteType(type);
+            c.setValue(data);
+            ok = gatt.writeCharacteristic(c);
+        }
+        if (!ok) { log("Write rejected by Android"); opDone(); }
+    }, highPriority);
+}
 
     // ---------- public API ----------
     /** Sends one navigation update and keeps re-sending it every 0.7 s until the next one. */
@@ -911,33 +974,33 @@ public class BikeService extends Service {
     }
 
     // ---------- incoming calls ----------
-    /** Who is calling while the phone rings (null = no call). Not logged: it is a contact's name. */
-    private String caller;
-    /**
-     * When the caller frame last went out (0 = not yet). The cluster drops "Calling <name>" after
-     * about 3 s, and each frame redraws it (a short flicker), so it is resent every CALLER_REPEAT_MS.
-     */
-    private long callerSentAt;
-    private static final long CALLER_REPEAT_MS = 2500;
+    // /** Who is calling while the phone rings (null = no call). Not logged: it is a contact's name. */
+    // private String caller;
+    // /**
+    //  * When the caller frame last went out (0 = not yet). The cluster drops "Calling <name>" after
+    //  * about 3 s, and each frame redraws it (a short flicker), so it is resent every CALLER_REPEAT_MS.
+    //  */
+    // private long callerSentAt;
+    // private static final long CALLER_REPEAT_MS = 2500;
 
-    /** The phone is ringing: show "Calling <who>" on the cluster (repeated while it rings, at once if the name changes). */
-    public void showCaller(String who) {
-        h.post(() -> {
-            boolean isNew = caller == null;
-            if (!who.equals(caller)) callerSentAt = 0;
-            caller = who;
-            if (isNew) log("CALL incoming" + (ready ? ", shown on the cluster" : " (bike not ready)"));
-        });
-    }
+    // /** The phone is ringing: show "Calling <who>" on the cluster (repeated while it rings, at once if the name changes). */
+    // public void showCaller(String who) {
+    //     h.post(() -> {
+    //         boolean isNew = caller == null;
+    //         if (!who.equals(caller)) callerSentAt = 0;
+    //         caller = who;
+    //         if (isNew) log("CALL incoming" + (ready ? ", shown on the cluster" : " (bike not ready)"));
+    //     });
+    // }
 
-    /** The call was answered, declined or missed. */
-    public void stopCaller() {
-        h.post(() -> {
-            if (caller == null) return;
-            caller = null;
-            log("CALL ended or answered");
-        });
-    }
+    // /** The call was answered, declined or missed. */
+    // public void stopCaller() {
+    //     h.post(() -> {
+    //         if (caller == null) return;
+    //         caller = null;
+    //         log("CALL ended or answered");
+    //     });
+    // }
 
     /** Navigation ended in Google Maps: stop re-sending. */
     public void stopNav() {
@@ -982,10 +1045,71 @@ public class BikeService extends Service {
             }
             // Incoming call: the caller frame, repeated so the cluster keeps showing it
             // (not logged: it is a contact's name).
-            if (caller != null && now - callerSentAt >= CALLER_REPEAT_MS && ops.size() < 4) {
-                callerSentAt = now;
-                enqueueWrite(TvsProtocol.callerFrame(caller), false);
+                       // Multiplexed Call Alert slot: Call > Welcome > Music / WhatsApp
+                        // 1. Native Music track (5B 62 title + 5B 65 artist, XOR 0xED) — repeated every 2.5 s while playing
+            // 1. Native Music track (5B 62 title + 5B 65 artist, XOR 0xED)
+// Always use highPriority=true and log on track change so media appears in the .txt log.
+boolean hasMusic = (musicTitle != null && !musicTitle.isEmpty())
+        || (musicArtist != null && !musicArtist.isEmpty());
+if (hasMusic && (musicDirty || now - musicSentAt >= MUSIC_REPEAT_MS) && opsHigh.size() < 4) {
+    boolean isChange = musicDirty;
+    musicDirty = false;
+    musicSentAt = now;
+    String t = musicTitle == null ? "" : musicTitle;
+    String a = musicArtist == null ? "" : musicArtist;
+    if (isChange) log("MUSIC send: title=\"" + t + "\" artist=\"" + a + "\"");
+    enqueueWrite(TvsProtocol.musicTitleFrame(t), isChange, true);
+    enqueueDelay(90);
+    enqueueWrite(TvsProtocol.musicArtistFrame(a), isChange, true);
+} else if (!hasMusic && musicDirty && opsHigh.size() < 4) {
+    musicDirty = false;
+    musicSentAt = 0;
+    log("MUSIC clear");
+    enqueueWrite(TvsProtocol.musicTitleFrame(""), true, true);
+    enqueueDelay(90);
+    enqueueWrite(TvsProtocol.musicArtistFrame(""), true, true);
+}
+
+            // 2. Native WhatsApp badge (5B 9C 08 = ON, 00 = OFF)
+            boolean wantWaBadge = whatsappText != null && now < whatsappUntil;
+            if ((lastWaBadgeSent == null || wantWaBadge != lastWaBadgeSent) && ops.size() < 4) {
+                lastWaBadgeSent = wantWaBadge;
+                enqueueWrite(TvsProtocol.whatsappBadgeFrame(wantWaBadge), false);
             }
+
+            
+            // 3. Incoming call OR WhatsApp popup on 5B 43 (real call always wins)
+String waPopup = (caller == null && whatsappText != null && now < whatsappUntil) ? whatsappText : null;
+if (caller != null) {
+    if ((!caller.equals(lastCallerSent) || now - callerSentAt >= CALLER_REPEAT_MS) && ops.size() < 4) {
+        callerSentAt = now;
+        lastCallerSent = caller;
+        enqueueWrite(TvsProtocol.callerFrame(caller), false);
+    }
+} else if (waPopup != null) {
+    String key = "WA:" + waPopup;
+    if ((!key.equals(lastCallerSent) || now - callerSentAt >= CALLER_REPEAT_MS) && ops.size() < 4) {
+        callerSentAt = now;
+        lastCallerSent = key;
+        enqueueWrite(TvsProtocol.whatsappAlertFrame(waPopup), false);
+    }
+} else {
+    lastCallerSent = null;
+}
+
+
+            // 4. Welcome / WhatsApp text on 5B 52 (does NOT trigger "Calling")
+            String activeWelcome = currentWelcomeText(now);
+            if (activeWelcome != null && (!activeWelcome.equals(lastWelcomeSent) || now - welcomeSentAt >= WELCOME_REPEAT_MS) && ops.size() < 4) {
+                welcomeSentAt = now;
+                lastWelcomeSent = activeWelcome;
+                enqueueWrite(TvsProtocol.welcomeFrame(activeWelcome), true);
+            } else if (activeWelcome == null) {
+                lastWelcomeSent = null;
+            }
+
+
+
             h.postDelayed(this, 100);
         }
     };
@@ -1014,4 +1138,161 @@ public class BikeService extends Service {
             lastTextSent = text;
         }
     }
+
+        // ---------- alert slot multiplexer (Call > Welcome > Music/WhatsApp) ----------
+       // ---------- alert slot multiplexer (5B 43: Call > Welcome > WhatsApp) ----------
+        // ---------- calls (5B 43), welcome & WhatsApp (5B 52 + 5B 9C), music (5B 62/65) ----------
+    private String caller;
+    private String lastCallerSent;
+    private long callerSentAt;
+
+    private String welcomeText;
+    private long welcomeUntil;
+    private String whatsappText;
+    private long whatsappUntil;
+    private String lastWelcomeSent;
+    private long welcomeSentAt;
+    private Boolean lastWaBadgeSent;
+
+    private String musicTitle;
+    private String musicArtist;
+    private String lastMusicTitleSent;
+    private String lastMusicArtistSent;
+    private long musicSentAt;
+    private boolean musicDirty;
+
+    private static final long CALLER_REPEAT_MS = 2500;
+    private static final long WELCOME_REPEAT_MS = 2500;
+    private static final long MUSIC_REPEAT_MS = 2500;
+    private static final long WHATSAPP_SHOW_MS = 10_000;
+
+    public void showCaller(String who) {
+        h.post(() -> {
+            boolean isNew = caller == null;
+            if (!who.equals(caller)) callerSentAt = 0;
+            caller = who;
+            if (isNew) log("CALL incoming" + (ready ? ", shown on the cluster" : " (bike not ready)"));
+        });
+    }
+
+    public void stopCaller() {
+        h.post(() -> {
+            if (caller == null) return;
+            caller = null;
+            callerSentAt = 0;
+            log("CALL ended or answered");
+        });
+    }
+
+    public void showWelcome(String text, long durationMs) {
+        h.post(() -> {
+            welcomeText = text;
+            welcomeUntil = System.currentTimeMillis() + durationMs;
+            welcomeSentAt = 0;
+        });
+    }
+
+    public void setMusic(String title, String artist) {
+        h.post(() -> {
+            musicTitle = (title == null) ? "" : title.trim();
+            musicArtist = (artist == null) ? "" : artist.trim();
+            musicDirty = true;
+            musicSentAt = 0; // send immediately on track change
+        });
+    }
+
+    public void setMusicText(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            setMusic("", "");
+            return;
+        }
+        String[] parts = text.split("\\s+-\\s+", 2);
+        setMusic(parts[0], parts.length > 1 ? parts[1] : "");
+    }
+
+    public void setWhatsappText(String text) {
+    h.post(() -> {
+        String clean = (text == null || text.trim().isEmpty()) ? null : text.trim();
+        whatsappText = clean;
+        whatsappUntil = (clean == null) ? 0 : System.currentTimeMillis() + WHATSAPP_SHOW_MS;
+        callerSentAt = 0; // send immediately on the 5B 43 slot (if no real call is active)
+        if (clean == null && lastCallerSent != null && lastCallerSent.startsWith("WA:")) {
+            lastCallerSent = null;
+        }
+    });
 }
+
+
+    /** Picks what goes on the 5B 52 welcome/rider-name slot (skipped during an active call). */
+        /** Only the rider's profile name goes on 5B 52 (WhatsApp is badge-only via 5B 9C). */
+    private String currentWelcomeText(long now) {
+        if (caller != null) return null;
+        if (welcomeText != null && now < welcomeUntil) return welcomeText;
+        welcomeText = null;
+        return null;
+    }
+
+    /** Optional helper to send the profile name immediately when edited in Settings. */
+    public void sendProfileName(String name) {
+        String clean = (name == null || name.trim().isEmpty()) ? "Rider" : name.trim();
+        prefs(this).edit().putString("profileName", clean).apply();
+        showWelcome(clean, 4000);
+    }
+        /**
+     * Uploads an 80x80 RGB565 LE welcome image to the cluster:
+     * sends the 5A 53 header (100 chunks, "user"), then 100 x 134-byte 5A 55 chunks.
+     */
+    // Add these fields near your other alert/upload fields in BikeService:
+private List<byte[]> imgChunks;
+private int imgIndex = -1;
+private boolean imgWaitingAck;
+private final Runnable imgRetry = this::sendNextImageChunk;
+
+public void sendWelcomeImage(android.graphics.Bitmap bmp) {
+    if (bmp == null) return;
+    h.post(() -> {
+        if (!ready || gatt == null || writeChar == null) {
+            log("IMG upload skipped: bike not connected");
+            return;
+        }
+        List<byte[]> chunks = TvsProtocol.welcomeImageChunks(bmp);
+        if (chunks.isEmpty()) return;
+
+        // Cancel any previous upload
+        h.removeCallbacks(imgRetry);
+        imgChunks = chunks;
+        imgIndex = 0;
+        imgWaitingAck = true;
+
+        log("IMG upload starting: " + chunks.size() + " chunks (80x80 RGB565 LE)");
+        enqueueWrite(TvsProtocol.welcomeImageHeaderFrame(chunks.size()), true);
+        // Fallback in case the cluster drops the initial 5A 54 ACK
+        h.postDelayed(imgRetry, 1200);
+    });
+}
+
+private void sendNextImageChunk() {
+    h.removeCallbacks(imgRetry);
+    if (imgChunks == null || imgIndex < 0) return;
+    if (imgIndex >= imgChunks.size()) {
+        log("IMG upload finished (" + imgChunks.size() + " chunks)");
+        imgChunks = null;
+        imgIndex = -1;
+        imgWaitingAck = false;
+        return;
+    }
+    byte[] pkt = imgChunks.get(imgIndex);
+    boolean logIt = (imgIndex == 0 || imgIndex == imgChunks.size() - 1 || imgIndex % 25 == 0);
+    enqueueWrite(pkt, logIt);
+    imgIndex++;
+    imgWaitingAck = true;
+    // Wait up to 800 ms for 5A 54 before pushing the next chunk
+    h.postDelayed(imgRetry, 800);
+}
+
+
+
+
+}
+
+
