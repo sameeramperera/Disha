@@ -71,6 +71,7 @@ public class MapsListener extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (CallWatcher.posted(this, sbn)) return;
+        com.disha.bike.MessageWatcher.posted(this, sbn);
         if (!MAPS.equals(sbn.getPackageName())) return;
         Notification n = sbn.getNotification();
         if (n == null || (n.flags & Notification.FLAG_ONGOING_EVENT) == 0) return;
@@ -115,6 +116,7 @@ public class MapsListener extends NotificationListenerService {
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
         if (CallWatcher.removed(this, sbn)) return;
+        com.disha.bike.MessageWatcher.removed(this, sbn);
         if (!MAPS.equals(sbn.getPackageName())) return;
         Notification n = sbn.getNotification();
         if (n == null || (n.flags & Notification.FLAG_ONGOING_EVENT) == 0) return;

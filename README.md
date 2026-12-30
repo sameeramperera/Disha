@@ -68,6 +68,7 @@ cluster instead.
 - **Warns you** with a vibration at the speed or RPM you set, and a
   notification when fuel runs low.
 - **Shows who is calling** on the cluster while the phone rings.
+- **Lights the message and WhatsApp icons** on the cluster while you have unread messages. (Only the count is used, never the sender or text.)
 - **Keeps every ride**, with a speed graph for each, stats by week, month,
   year or all time, and how you ride: ECO and POWER, gears, RPM, idling and
   throttle. A ride ends by itself, or when you tap End.
@@ -161,7 +162,7 @@ export it or save a backup somewhere else:
 <br>
 
 <table>
-<tr><td><code>BIND_NOTIFICATION_LISTENER_SERVICE</code></td><td>To read Google Maps' navigation notification, and incoming-call notifications so the cluster can show who is calling. Disha ignores all other notifications.</td></tr>
+<tr><td><code>BIND_NOTIFICATION_LISTENER_SERVICE</code></td><td>To read Google Maps' navigation notification, incoming-call notifications so the cluster can show who is calling, and the count of unread text and WhatsApp messages so it can light its icons. Disha never reads their sender or text, and ignores all other notifications.</td></tr>
 <tr><td><code>BLUETOOTH_SCAN</code>, <code>BLUETOOTH_CONNECT</code></td><td>To find the bike and talk to it.</td></tr>
 <tr><td><code>BLUETOOTH</code>, <code>BLUETOOTH_ADMIN</code>, <code>ACCESS_FINE_LOCATION</code></td><td>The same, on older Android versions, which need location permission for any Bluetooth scan. Disha never reads your location.</td></tr>
 <tr><td><code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_CONNECTED_DEVICE</code></td><td>To keep the link to the bike alive while you ride with the screen off.</td></tr>

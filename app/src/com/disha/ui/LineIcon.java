@@ -13,14 +13,14 @@ public final class LineIcon extends View {
     public static final int HOME = 0, OVERVIEW = 1, LOG = 2, SETTINGS = 3, SEARCH = 4, SHARE = 5, BIKE = 6,
             FUEL = 7, SEND = 8, CHEVRON = 9, CHECK = 10, TREND_UP = 11, TREND_DOWN = 12,
             CODE = 13, TRASH = 14, POWER = 15, PHONE = 16, RECORDS = 17, WRENCH = 18, CALENDAR = 19,
-            CHEVRON_DOWN = 20, CLOSE = 21, CLOCK = 22, INFO = 23, EXTERNAL = 24, CHART = 25, CHEVRON_LEFT = 26, CAMERA = 27, PENCIL = 28;
+            CHEVRON_DOWN = 20, CLOSE = 21, CLOCK = 22, INFO = 23, EXTERNAL = 24, CHART = 25, CHEVRON_LEFT = 26, CAMERA = 27, PENCIL = 28, MAIL = 29;
 
     /** Tabler's name for each kind, in the order of the numbers above. */
     private static final String[] FILES = {
             "home", "gauge", "file_text", "settings", "search", "upload", "motorbike",
             "gas_station", "navigation", "chevron_right", "check", "trending_up", "trending_down",
             "code", "trash", "power", "phone", "clipboard_list", "tool", "calendar",
-            "chevron_down", "x", "clock", "info_circle", "external_link", "chart_line", "chevron_left", "camera", "pencil"};
+            "chevron_down", "x", "clock", "info_circle", "external_link", "chart_line", "chevron_left", "camera", "pencil", "mail"};
 
     private int kind, color;
     private Drawable d;

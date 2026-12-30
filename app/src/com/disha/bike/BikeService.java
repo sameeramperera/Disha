@@ -939,6 +939,40 @@ public class BikeService extends Service {
         });
     }
 
+    // ---------- unread messages ----------
+    private int unreadSms, unreadWa, unreadWaChats;
+    private boolean sentWa;   // a WhatsApp count above 0 is on the cluster, so a 0 must follow
+    private long msgSentAt;
+    private static final long MESSAGE_REPEAT_MS = 3000;
+
+    /** Unread text and WhatsApp messages (0 = none): the cluster's icons stay lit while they wait. */
+    public static void showMessages(int sms, int wa, int waChats) {
+        BikeService s = instance;
+        if (s == null) return;
+        s.h.post(() -> {
+            if (sms != s.unreadSms || wa != s.unreadWa) log("MESSAGES sms " + sms + ", whatsapp " + wa + (ready(s) ? "" : " (bike not ready)"));
+            s.unreadSms = sms;
+            s.unreadWa = wa;
+            s.unreadWaChats = waChats;
+            s.msgSentAt = 0;
+        });
+    }
+
+    private static boolean ready(BikeService s) {
+        return s.ready;
+    }
+
+    private void sendMessages(long now) {
+        boolean need = unreadSms > 0 || unreadWa > 0 || sentWa;
+        if (!need || now - msgSentAt < MESSAGE_REPEAT_MS || ops.size() >= 4) return;
+        msgSentAt = now;
+        if (unreadSms > 0) enqueueWrite(TvsProtocol.smsFrame(), false);
+        if (unreadWa > 0 || sentWa) {
+            enqueueWrite(TvsProtocol.whatsappFrame(unreadWa, unreadWaChats), false);
+            sentWa = unreadWa > 0;   // after the zero frame goes out, stop
+        }
+    }
+
     /** Navigation ended in Google Maps: stop re-sending. */
     public void stopNav() {
         h.post(() -> { lastNav = null; lastSendAt = 0; refreshNotification(); });
@@ -979,7 +1013,9 @@ public class BikeService extends Service {
                 boolean first = lastStatusAt == 0;
                 lastStatusAt = now;
                 enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance()), first);
+                
             }
+            sendMessages(now);
             // Incoming call: the caller frame, repeated so the cluster keeps showing it
             // (not logged: it is a contact's name).
             if (caller != null && now - callerSentAt >= CALLER_REPEAT_MS && ops.size() < 4) {

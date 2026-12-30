@@ -31,7 +31,7 @@ public final class Backup {
     private static final int FORMAT = 1;
     private static final int MAX_BYTES = 64 * 1024 * 1024;
     private static final String[] TABLES = {RideDb.T, RideDb.FUEL, RideDb.SERVICE};
-    private static final String[] SWITCHES = {"mirrorNav", "rideMode", "speedAlert", "rpmAlert", "callAlert",
+    private static final String[] SWITCHES = {"mirrorNav", "rideMode", "speedAlert", "rpmAlert", "callAlert", "msgAlert",
             "fuelAlert", "devOptions", "saveLogs"};
     /** Key, lowest, highest (as the steppers in Settings). */
     private static final Object[][] NUMBERS = {{"speedLimit", 30, 150}, {"rpmLimit", 3000, 9000}, {"fuelLevel", 1, 4}};

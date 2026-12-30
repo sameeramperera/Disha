@@ -155,6 +155,34 @@ public final class TvsProtocol {
         return f;
     }
 
+    /** Unread text message: 0x5B 0x53 + text (the cluster only lights its envelope icon). */
+    static byte[] smsFrame() {
+        byte[] f = new byte[20];
+        f[0] = 0x5B;
+        f[1] = 0x53;
+        byte[] t = asciiText("New message");
+        System.arraycopy(t, 0, f, 2, t.length);
+        f[19] = (byte) 0xFF;
+        return f;
+    }
+
+    /**
+     * Unread WhatsApp: 0x5B 0x9C, byte 2 = messages (5 bits) and chats (3 bits), bytes 3-4 are the
+     * Facebook and Instagram counts (left at 0), checksum in byte 18. The layout of TVS Connect's
+     * notification-count frame as documented for other TVS clusters (via TVSRideCompanion).
+     */
+    static byte[] whatsappFrame(int messages, int chats) {
+        byte[] f = new byte[20];
+        f[0] = 0x5B;
+        f[1] = (byte) 0x9C;
+        f[2] = (byte) ((clamp(messages, 31) << 3) | clamp(chats, 7));
+        int sum = 0;
+        for (int i = 0; i < 18; i++) sum += f[i] & 0xFF;
+        f[18] = (byte) (255 - (sum % 256));
+        f[19] = (byte) 0xFF;
+        return f;
+    }
+
     /** Letters, digits and single spaces only (as TVS Connect sends); accents are dropped. */
     static String clusterText(String s) {
         if (s == null) return "";

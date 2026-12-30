@@ -3247,6 +3247,12 @@ public class MainActivity extends Activity {
                     if (!on && s != null) s.stopCaller();
                 });
         divider(alerts);
+        switchRow(alerts, LineIcon.MAIL, "Messages on the cluster", "Light the message and WhatsApp icons while some are unread", "msgAlert", true,
+                on -> {
+                    BikeService.log("Messages on the cluster " + (on ? "on" : "off"));
+                    com.disha.bike.MessageWatcher.refresh(this);
+                });
+        divider(alerts);
         switchRow(alerts, LineIcon.FUEL, "Low fuel warning", "Notify when the fuel gauge drops to this level", "fuelAlert", true,
                 on -> BikeService.log("Low fuel warning " + (on ? "on" : "off")));
         stepperRow(alerts, "Warn at", "fuelLevel", 1, 1, 4, 1, null);
