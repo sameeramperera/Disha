@@ -3247,7 +3247,7 @@ public class MainActivity extends Activity {
                     if (!on && s != null) s.stopCaller();
                 });
         divider(alerts);
-        switchRow(alerts, LineIcon.MAIL, "Messages on the cluster", "Light the message and WhatsApp icons while some are unread", "msgAlert", true,
+        switchRow(alerts, LineIcon.MAIL, "Messages on the cluster", "Light the message, WhatsApp and missed-call icons while unread", "msgAlert", true,
                 on -> {
                     BikeService.log("Messages on the cluster " + (on ? "on" : "off"));
                     com.disha.bike.MessageWatcher.refresh(this);

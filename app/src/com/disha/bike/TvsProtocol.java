@@ -226,6 +226,11 @@ public final class TvsProtocol {
      * Raider the bike only starts sending its data after the first one.
      */
     public static byte[] phoneStatusFrame(int batteryBars, java.util.Calendar cal) {
+        return phoneStatusFrame(batteryBars, cal, 0);
+    }
+
+    /** Same, with the missed-call count in byte 10 (the cluster marks its phone icon). */
+    public static byte[] phoneStatusFrame(int batteryBars, java.util.Calendar cal, int missedCalls) {
         byte[] f = new byte[20];
         f[0] = 0x5B;
         f[1] = 0x4A;
@@ -236,6 +241,7 @@ public final class TvsProtocol {
         f[7] = (byte) cal.get(java.util.Calendar.MINUTE);
         f[8] = (byte) cal.get(java.util.Calendar.SECOND);
         f[9] = (byte) (cal.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM ? 0 : 1);
+        f[10] = (byte) clamp(missedCalls, 99);
         f[12] = (byte) cal.get(java.util.Calendar.DAY_OF_MONTH);
         f[13] = (byte) (cal.get(java.util.Calendar.MONTH) + 1);
         f[14] = (byte) (cal.get(java.util.Calendar.YEAR) % 100);

@@ -940,20 +940,21 @@ public class BikeService extends Service {
     }
 
     // ---------- unread messages ----------
-    private int unreadSms, unreadWa, unreadWaChats;
+    private int unreadSms, unreadWa, unreadWaChats, unreadMissed;
     private boolean sentWa;   // a WhatsApp count above 0 is on the cluster, so a 0 must follow
     private long msgSentAt;
     private static final long MESSAGE_REPEAT_MS = 3000;
 
     /** Unread text and WhatsApp messages (0 = none): the cluster's icons stay lit while they wait. */
-    public static void showMessages(int sms, int wa, int waChats) {
+    public static void showMessages(int sms, int wa, int waChats, int missed) {
         BikeService s = instance;
         if (s == null) return;
         s.h.post(() -> {
-            if (sms != s.unreadSms || wa != s.unreadWa) log("MESSAGES sms " + sms + ", whatsapp " + wa + (ready(s) ? "" : " (bike not ready)"));
+            if (sms != s.unreadSms || wa != s.unreadWa || missed != s.unreadMissed) log("MESSAGES sms " + sms + ", whatsapp " + wa + ", missed calls " + missed + (ready(s) ? "" : " (bike not ready)"));
             s.unreadSms = sms;
             s.unreadWa = wa;
             s.unreadWaChats = waChats;
+            s.unreadMissed = missed;
             s.msgSentAt = 0;
         });
     }
@@ -1012,7 +1013,7 @@ public class BikeService extends Service {
             if (now - lastStatusAt >= STATUS_MS && ops.size() < 4) {
                 boolean first = lastStatusAt == 0;
                 lastStatusAt = now;
-                enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance()), first);
+                enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance(), unreadMissed), first);
                 
             }
             sendMessages(now);
