@@ -155,6 +155,17 @@ public final class TvsProtocol {
         return f;
     }
 
+    /** Rider name for the cluster's start-up greeting: 0x5B 0x52 + up to 17 chars. */
+    static byte[] riderNameFrame(String name) {
+        byte[] f = new byte[20];
+        f[0] = 0x5B;
+        f[1] = 0x52;
+        byte[] t = asciiText(clusterText(name));
+        System.arraycopy(t, 0, f, 2, t.length);
+        f[19] = (byte) 0xFF;
+        return f;
+    }
+
     /** Unread text message: 0x5B 0x53 + text (the cluster only lights its envelope icon). */
     static byte[] smsFrame() {
         byte[] f = new byte[20];

@@ -939,6 +939,25 @@ public class BikeService extends Service {
         });
     }
 
+    /** The bike's name from Settings (also the cluster's start-up greeting); empty = the cluster's own "HELLO RIDER". */
+    static String greetingName(Context c) {
+        return prefs(c).getString("bikeLabel", "").trim();
+    }
+
+    /** The greeting name was changed in Settings: send it now if the bike is connected (else it goes on connect). */
+    public static void greetingChanged() {
+        BikeService s = instance;
+        if (s == null || !s.ready) return;
+        s.h.post(s::sendGreeting);
+    }
+
+    private void sendGreeting() {
+        String name = greetingName(this);
+        if (name.isEmpty()) return;
+        enqueueWrite(TvsProtocol.riderNameFrame(name), false);   // not logged: it is a name
+        log("Greeting name sent");
+    }
+
     // ---------- unread messages ----------
     private int unreadSms, unreadWa, unreadWaChats, unreadMissed;
     private boolean sentWa;   // a WhatsApp count above 0 is on the cluster, so a 0 must follow
@@ -1014,7 +1033,7 @@ public class BikeService extends Service {
                 boolean first = lastStatusAt == 0;
                 lastStatusAt = now;
                 enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance(), unreadMissed), first);
-                
+                if (first) sendGreeting();   // like TVS Connect, on every connect
             }
             sendMessages(now);
             // Incoming call: the caller frame, repeated so the cluster keeps showing it

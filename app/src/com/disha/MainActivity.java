@@ -3202,9 +3202,20 @@ public class MainActivity extends Activity {
         LinearLayout bt = new LinearLayout(this);
         bt.setOrientation(LinearLayout.VERTICAL);
         bt.setPadding(dp(14), 0, dp(8), 0);
+        // The name is editable (it is also the greeting on the cluster): a pencil next to it says so, and a tap edits it.
+        LinearLayout titleRow = hbox();
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setClickable(true);
+        titleRow.setContentDescription("Bike name. Tap to change it");
+        titleRow.setOnClickListener(v -> editName());
         bikeTitle = text("", 16, TEXT, body(600));
-        bt.addView(bikeTitle);
-        bikeTitle.setOnLongClickListener(v -> { editName(); return true; });
+        bikeTitle.setSingleLine(true);
+        bikeTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleRow.addView(bikeTitle, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams penLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        penLp.setMargins(dp(8), 0, 0, 0);
+        titleRow.addView(new LineIcon(this, LineIcon.PENCIL, MUTED), penLp);
+        bt.addView(titleRow, new LinearLayout.LayoutParams(-2, dp(32)));
         bikeAddr = text("", 12, MUTED, Typeface.MONOSPACE);
         bikeAddr.setPadding(0, dp(3), 0, 0);
         bt.addView(bikeAddr);
@@ -3894,10 +3905,10 @@ public class MainActivity extends Activity {
     /** Give the bike its own name (long press on the name in the bike card). */
     private void editName() {
         final SharedPreferences p = BikeService.prefs(this);
-        Sheet sheet = new Sheet("Bike name", "Shown in Settings, Rides, Analytics and Records. Leave it empty for " + BIKE_MODEL + ".");
+        Sheet sheet = new Sheet("Bike name", "Type anything you like, up to 17 letters and digits. It shows in the app and as the greeting on the bike's display. Leave it empty for " + BIKE_MODEL + ".");
         final EditText e = new EditText(this);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        e.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(24) });
+        e.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(17) });
         e.setSingleLine(true);
         e.setText(p.getString("bikeLabel", ""));
         e.setSelection(e.getText().length());
@@ -3913,7 +3924,8 @@ public class MainActivity extends Activity {
             String n = bikeName();
             for (TextView t : nameLabels) t.setText(n);
             updateSettings();
-            BikeService.log("Bike name set to " + n);
+            BikeService.log("Bike name set");   // not the name itself: it is also sent to the bike
+            BikeService.greetingChanged();
             toast("Saved");
         }).show();
     }
