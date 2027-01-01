@@ -3240,6 +3240,9 @@ public class MainActivity extends Activity {
         divider(riding);
         switchRow(riding, LineIcon.BIKE, "Ride mode", "Keep connecting, even after a phone restart", "rideMode",
                 on -> BikeService.log("Ride mode " + (on ? "on" : "off")));
+        divider(riding);
+        final TextView[] iSub = new TextView[1];
+        iSub[0] = aboutRow(riding, LineIcon.MICROPHONE, "Voice assistant button", com.disha.bike.VoiceButton.label(this), () -> chooseIButton(iSub[0]));
 
         root.addView(sectionLabel("ALERTS"));
         LinearLayout alerts = group(root);
@@ -3902,6 +3905,67 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == REQ_CALL_CONTROL && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) {
+            toast("Without the phone permission Disha cannot answer or end calls");
+        }
+    }
+
+    /** What the voice assistant (i) button on the left handlebar does. */
+    private void chooseIButton(final TextView shown) {
+        final SharedPreferences p = BikeService.prefs(this);
+        final String now = com.disha.bike.VoiceButton.action(this);
+        final Sheet sheet = new Sheet("Voice assistant button", "What a press of the voice assistant button on the left handlebar does.");
+        final String[] acts = com.disha.bike.VoiceButton.ACTIONS, labels = com.disha.bike.VoiceButton.LABELS;
+        final int[] icons = {LineIcon.BAN, LineIcon.PLAY, LineIcon.SKIP_NEXT, LineIcon.SKIP_BACK, LineIcon.REPEAT_ONE, LineIcon.CALL};
+        final String[] details = {"Nothing happens when you press it", "Pause the music, or play it again",
+                "Skip to the next song", "Go back to the previous song", "Start the song that is playing again",
+                "Answers a ringing call and ends a call in progress. With no call, plays or pauses the music"};
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < acts.length; i++) {
+            final String act = acts[i];
+            final boolean on = act.equals(now);
+            LinearLayout row = hbox();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(11), dp(14), dp(11));
+            // Chosen: a cobalt ring and a cobalt icon tile, like the theme cards; the others a hairline.
+            GradientDrawable ring = round(TILE, 18, 0);
+            ring.setStroke(dp(on ? 2 : 1), on ? GAUGE : PILL_LINE);
+            row.setBackground(ripple(ring));
+            row.setClickable(true);
+            row.setSelected(on);
+            row.setContentDescription(labels[i]);
+            row.addView(iconTile(icons[i], 40, 12, on ? ACCENT : SELECTED, on ? ON_ACCENT : SUB));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(12), 0, dp(8), 0);
+            texts.addView(text(labels[i], 15, on ? TEXT : SUB, body(on ? 600 : 500)));
+            TextView d = text(details[i], 12, MUTED, body(400));
+            d.setPadding(0, dp(2), 0, 0);
+            texts.addView(d);
+            row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+            if (on) row.addView(new LineIcon(this, LineIcon.CHECK, ACCENT), new LinearLayout.LayoutParams(dp(20), dp(20)));
+            row.setOnClickListener(v -> {
+                sheet.dialog.dismiss();
+                p.edit().putString(com.disha.bike.VoiceButton.KEY, act).apply();
+                shown.setText(com.disha.bike.VoiceButton.label(this));
+                BikeService.log("(i) button set to " + act);
+                if (act.equals(com.disha.bike.VoiceButton.SMART) && !com.disha.bike.VoiceButton.canControlCalls(this)) {
+                    requestPermissions(new String[]{"android.permission.ANSWER_PHONE_CALLS"}, REQ_CALL_CONTROL);
+                }
+            });
+            list.addView(row, marginTop(-1, -2, i == 0 ? 0 : 8));
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(list);
+        sheet.content.addView(scroll, marginTop(-1, -2, 16));
+        sheet.button("Cancel", 0, null).show();
+    }
+
     /** Give the bike its own name (long press on the name in the bike card). */
     private void editName() {
         final SharedPreferences p = BikeService.prefs(this);
@@ -3975,7 +4039,7 @@ public class MainActivity extends Activity {
     }
 
     /** A plain About row: icon, title and a line under it. Tappable only with an action. */
-    private void aboutRow(LinearLayout g, int icon, String title, String sub, Runnable action) {
+    private TextView aboutRow(LinearLayout g, int icon, String title, String sub, Runnable action) {
         LinearLayout row = hbox();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(13), dp(16), dp(13));
@@ -3994,6 +4058,7 @@ public class MainActivity extends Activity {
             row.setOnClickListener(v -> action.run());
         }
         g.addView(row);
+        return st;
     }
 
     private void buildFooter(LinearLayout root) {
@@ -4093,6 +4158,7 @@ public class MainActivity extends Activity {
 
     // ---------- Bluetooth off ----------
     private static final int REQ_BLUETOOTH = 7;
+    private static final int REQ_CALL_CONTROL = 2;   // answering and ending calls with the voice assistant button
     private Runnable afterBluetooth;
     private android.app.Dialog btSheet;
 

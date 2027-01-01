@@ -69,6 +69,12 @@ cluster instead.
   notification when fuel runs low.
 - **Shows who is calling** on the cluster while the phone rings.
 - **Lights the message, WhatsApp and missed-call icons** on the cluster while you have unread messages. (Only the count is used, never the sender or text.)
+- **Puts the voice assistant button to use.** Choose what the (i) button on the
+  left handlebar does: play or pause, next or previous track, restart the song,
+  or answer and end calls (phone and WhatsApp). Close TVS Connect first, or it
+  starts its own assistant on the same press. The bike shows its own voice
+  screen for a few seconds after each press and ignores the button until it
+  goes.
 - **Keeps every ride**, with a speed graph for each, stats by week, month,
   year or all time, and how you ride: ECO and POWER, gears, RPM, idling and
   throttle. A ride ends by itself, or when you tap End.
@@ -167,6 +173,7 @@ export it or save a backup somewhere else:
 <tr><td><code>BLUETOOTH</code>, <code>BLUETOOTH_ADMIN</code>, <code>ACCESS_FINE_LOCATION</code></td><td>The same, on older Android versions, which need location permission for any Bluetooth scan. Disha never reads your location.</td></tr>
 <tr><td><code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_CONNECTED_DEVICE</code></td><td>To keep the link to the bike alive while you ride with the screen off.</td></tr>
 <tr><td><code>POST_NOTIFICATIONS</code></td><td>For the notification Android requires while the link is running, the low-fuel warning, the service reminder, and a notice if a backup fails.</td></tr>
+<tr><td><code>ANSWER_PHONE_CALLS</code></td><td>Only if you choose "Answer or end a call" for the (i) button: to answer a ringing call or end the current one.</td></tr>
 <tr><td><code>VIBRATE</code></td><td>To vibrate the phone for the speed and RPM alerts.</td></tr>
 <tr><td><code>REQUEST_IGNORE_BATTERY_OPTIMIZATIONS</code></td><td>To ask Android not to pause Disha with the screen off.</td></tr>
 <tr><td><code>RECEIVE_BOOT_COMPLETED</code></td><td>To start waiting for the bike again after the phone restarts (unless <b>Ride mode</b> is off), and to set the service reminder and the daily backup again.</td></tr>

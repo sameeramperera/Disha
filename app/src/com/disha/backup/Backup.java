@@ -112,7 +112,7 @@ public final class Backup {
         JSONObject o = new JSONObject();
         for (String k : SWITCHES) if (p.contains(k)) o.put(k, p.getBoolean(k, true));
         for (Object[] n : NUMBERS) if (p.contains((String) n[0])) o.put((String) n[0], p.getInt((String) n[0], 0));
-        for (String k : new String[]{"theme", "bikeLabel", "mac", "bikeName"}) {
+        for (String k : new String[]{"theme", "bikeLabel", "mac", "bikeName", "iButton"}) {
             String v = p.getString(k, "");
             if (!v.isEmpty()) o.put(k, v);
         }
@@ -198,6 +198,8 @@ public final class Backup {
             e.putInt((String) n[0], Math.max((Integer) n[1], Math.min((Integer) n[2], o.optInt((String) n[0]))));
         String theme = o.optString("theme"), label = o.optString("bikeLabel"), mac = o.optString("mac");
         if (theme.matches("dark|light|system|auto")) e.putString("theme", theme);
+        String iButton = o.optString("iButton");
+        if (iButton.matches("off|playpause|next|previous|repeat|smart")) e.putString("iButton", iButton);
         if (!label.isEmpty()) e.putString("bikeLabel", label.substring(0, Math.min(24, label.length())));
         // A bike already chosen on this phone stays.
         if (p.getString("mac", "").isEmpty() && mac.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")) {

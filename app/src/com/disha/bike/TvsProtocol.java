@@ -233,7 +233,7 @@ public final class TvsProtocol {
     /**
      * Phone status 0x5B 0x4A, sent every 2 s like TVS Connect: byte 2 = signal and battery bars as
      * two hex digits, 5 = 2, 6-9 = clock (12-hour, midnight is 12, then 0 AM / 1 PM), 12-14 = date
-     * (day, month, year % 100). No checksum. Layout from TVS Connect (via TVSRideCompanion); on the
+     * (day, month, year % 100), 16 = voice assistant state (see the overload with {@code voice}). No checksum. Layout from TVS Connect (via TVSRideCompanion); on the
      * Raider the bike only starts sending its data after the first one.
      */
     public static byte[] phoneStatusFrame(int batteryBars, java.util.Calendar cal) {
@@ -242,6 +242,14 @@ public final class TvsProtocol {
 
     /** Same, with the missed-call count in byte 10 (the cluster marks its phone icon). */
     public static byte[] phoneStatusFrame(int batteryBars, java.util.Calendar cal, int missedCalls) {
+        return phoneStatusFrame(batteryBars, cal, missedCalls, 0);
+    }
+
+    /** Byte 16 while the voice assistant is "active": the bike then lets go of the (i) button. */
+    public static final int VOICE_ACTIVE = 0x21;
+
+    /** Same, with the voice assistant byte 16 (0 = nothing, {@link #VOICE_ACTIVE}). */
+    public static byte[] phoneStatusFrame(int batteryBars, java.util.Calendar cal, int missedCalls, int voice) {
         byte[] f = new byte[20];
         f[0] = 0x5B;
         f[1] = 0x4A;
@@ -256,6 +264,7 @@ public final class TvsProtocol {
         f[12] = (byte) cal.get(java.util.Calendar.DAY_OF_MONTH);
         f[13] = (byte) (cal.get(java.util.Calendar.MONTH) + 1);
         f[14] = (byte) (cal.get(java.util.Calendar.YEAR) % 100);
+        f[16] = (byte) voice;
         f[19] = (byte) 0xFF;
         return f;
     }

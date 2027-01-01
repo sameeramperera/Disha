@@ -23,6 +23,79 @@ public final class CallWatcher {
     private static String ringingKey;
     private static String lastSeen = "";
 
+    /** The latest call notification (ringing or in progress), for its Answer / Decline / Hang up buttons. */
+    private static StatusBarNotification callSbn;
+
+    /** Answers the ringing call with the notification's own button. True if a button was pressed. */
+    public static boolean answerWithNotification(Context c) {
+        return pressCallButton(c, true);
+    }
+
+    /** Declines the ringing call, or hangs up the one in progress, with the notification's button. */
+    public static boolean endWithNotification(Context c) {
+        return pressCallButton(c, false);
+    }
+
+    private static boolean pressCallButton(Context c, boolean answer) {
+        StatusBarNotification sbn = callSbn;
+        Notification n = sbn == null ? null : sbn.getNotification();
+        if (n == null) return false;
+        String[] want = answer ? new String[]{"answer", "accept", "pick up"}
+                : new String[]{"decline", "reject", "hang up", "end call", "dismiss", "hangup"};
+        try {
+            if (n.actions != null) {
+                for (Notification.Action a : n.actions) {
+                    String t = a.title == null ? "" : a.title.toString().toLowerCase(java.util.Locale.ROOT);
+                    for (String w : want) {
+                        if (t.contains(w) && a.actionIntent != null) {
+                            send(c, a.actionIntent);
+                            return true;
+                        }
+                    }
+                }
+            }
+            Bundle e = n.extras;
+            String[] keys = answer ? new String[]{"android.answerIntent"}
+                    : new String[]{"android.declineIntent", "android.hangUpIntent"};
+            if (e != null) {
+                for (String k : keys) {
+                    Object pi = e.getParcelable(k);
+                    if (pi instanceof android.app.PendingIntent) {
+                        send(c, (android.app.PendingIntent) pi);
+                        return true;
+                    }
+                }
+            }
+        } catch (android.app.PendingIntent.CanceledException ex) {
+            BikeService.log("Call button no longer works");
+        }
+        return false;
+    }
+
+    /** Android 14 stops background apps starting screens from a PendingIntent unless the sender says it may. */
+    private static void send(Context c, android.app.PendingIntent pi) throws android.app.PendingIntent.CanceledException {
+        android.os.Bundle opts = null;
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            opts = android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle();
+        }
+        pi.send(c, 0, null, null, null, null, opts);
+    }
+
+    /** The notification's button labels (such as Answer, Hang up), for the log. */
+    private static String buttons(Notification n) {
+        if (n.actions == null || n.actions.length == 0) return " (no buttons)";
+        StringBuilder b = new StringBuilder(" (buttons:");
+        for (Notification.Action a : n.actions) b.append(' ').append(a.title == null ? "?" : a.title).append(';');
+        return b.append(')').toString();
+    }
+
+    /** True while a call notification says the phone is ringing. */
+    public static boolean isRinging() {
+        return ringingKey != null;
+    }
+
     /** Settings > Calls on the cluster (on by default). */
     static boolean on(Context c) {
         return BikeService.prefs(c).getBoolean("callAlert", true);
@@ -41,7 +114,7 @@ public final class CallWatcher {
         String seen = sbn.getPackageName() + (incoming ? " ringing" : " in call");
         if (!seen.equals(lastSeen)) {   // which app and state, never the caller
             lastSeen = seen;
-            BikeService.log("CALL notification: " + seen);
+            BikeService.log("CALL notification: " + seen + buttons(n));
         }
         if (incoming) {
             String who = caller(n.extras);
@@ -52,6 +125,7 @@ public final class CallWatcher {
         } else if (sbn.getKey().equals(ringingKey)) {
             end();   // the same call is now ongoing: answered
         }
+        callSbn = sbn;   // after end(), which forgets it: the in-call notification is the one that has Hang up
         return true;
     }
 
@@ -59,6 +133,7 @@ public final class CallWatcher {
     public static boolean removed(Context c, StatusBarNotification sbn) {
         Notification n = sbn.getNotification();
         if (n == null || !Notification.CATEGORY_CALL.equals(n.category)) return false;
+        if (callSbn != null && sbn.getKey().equals(callSbn.getKey())) callSbn = null;
         if (!sbn.getKey().equals(ringingKey)) return true;
         ringingKey = null;
         // With the screen off, the phone app swaps its notification for a full-screen page about a
@@ -112,6 +187,7 @@ public final class CallWatcher {
     private static void end() {
         h.removeCallbacks(holdCheck);
         ringingKey = null;
+        callSbn = null;
         lastSeen = "";
         BikeService s = BikeService.instance;
         if (s != null) s.stopCaller();

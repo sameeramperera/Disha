@@ -622,6 +622,8 @@ public class BikeService extends Service {
 
     private void closeGatt() {
         ready = false;
+        VoiceButton.reset();
+        voiceUntil = 0;
         callerSentAt = 0;     // a reconnect mid-call shows the caller again
         lastTextSent = null;
         lastStatusAt = 0;
@@ -739,6 +741,7 @@ public class BikeService extends Service {
             final int rpm = BikeFrames.rpm, gear = BikeFrames.gear, mode = BikeFrames.powerMode, thr = BikeFrames.throttle;
             final int rpmLimit = prefs(this).getInt("rpmLimit", 5000);
             final int kml = BikeFrames.avgKmL;
+            VoiceButton.frame(this, v[11] & 0xFF);
             h.post(() -> {
                 rides.rpmLimit = rpmLimit;
                 rides.sample(kmh, odo, t, rpm, gear, mode, thr);
@@ -1006,6 +1009,28 @@ public class BikeService extends Service {
 
     private static final long STATUS_MS = 2000;
     private long lastStatusAt;
+    /** Until then the status frames say the voice assistant is active (the (i) button, see VoiceButton). */
+    private long voiceUntil;
+    private static final long VOICE_PULSE_MS = 1500;
+
+    /** The bike let go: stop saying "active" at once, so its display is not held on the voice screen. */
+    void voiceEnd() {
+        h.post(() -> {
+            if (!ready || voiceUntil == 0) return;
+            voiceUntil = 0;
+            enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance(), unreadMissed, 0), false);
+        });
+    }
+
+    /** Let the bike drop the (i) button's pressed state: say "voice assistant active" now and for a moment. */
+    void voiceClear() {
+        h.post(() -> {
+            if (!ready) return;
+            voiceUntil = System.currentTimeMillis() + VOICE_PULSE_MS;
+            enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance(), unreadMissed,
+                    TvsProtocol.VOICE_ACTIVE), false);
+        });
+    }
 
     /** Phone battery as 0..5 bars for the cluster's phone icon. */
     private int phoneBatteryBars() {
@@ -1032,7 +1057,8 @@ public class BikeService extends Service {
             if (now - lastStatusAt >= STATUS_MS && ops.size() < 4) {
                 boolean first = lastStatusAt == 0;
                 lastStatusAt = now;
-                enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance(), unreadMissed), first);
+                int voice = now < voiceUntil ? TvsProtocol.VOICE_ACTIVE : 0;
+                enqueueWrite(TvsProtocol.phoneStatusFrame(phoneBatteryBars(), java.util.Calendar.getInstance(), unreadMissed, voice), first);
                 if (first) sendGreeting();   // like TVS Connect, on every connect
             }
             sendMessages(now);
